@@ -2,7 +2,7 @@ import {request} from './api.js';
 import {actions, box, button, element, heading, p, photo} from './ui.js';
 
 function preview(item, open) {
-  const tile = item.tile ? photo(item.tile) : p('文字展签', {class: 'note'});
+  const tile = item.tile ? photo(item.tile, 160, 104) : p('文字展签', {class: 'note'});
   return element('li', {class: 'frame'}, tile, heading(3, item.title), p(item.nickname),
     actions(button('阅读明信片', () => open(item.id), {'data-card': item.id})));
 }

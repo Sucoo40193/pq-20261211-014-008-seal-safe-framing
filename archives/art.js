@@ -2,7 +2,8 @@ import {deflateSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {examples} from './collection.js';
 
-const formats = {tile: [160, 104], detail: [560, 364]};
+const formats = {tile: [160, 104], detail: [560, 364], compact: [360, 180]};
+const slices = {compact: [0.115, 0.885]};
 const assets = new Map();
 const checksums = Uint32Array.from({length: 256}, (_, i) => {
   for (let bit = 0; bit < 8; bit++) i = (i >>> 1) ^ ((i & 1) * 0xedb88320);
@@ -41,17 +42,18 @@ function rgb(text) {
   return [1, 3, 5].map(start => Number.parseInt(text.slice(start, start + 2), 16));
 }
 
-function png(post, width, height) {
+function png(post, width, height, slice = [0, 1]) {
   const stride = width * 3 + 1;
   const pixels = Buffer.alloc(stride * height);
   const palette = post.palette.map(rgb);
   let state = 77223;
   for (let y = 0; y < height; y++) {
+    const scene = slice[0] + (slice[1] - slice[0]) * (y / height);
     for (let x = 0; x < width; x++) {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
       const grain = ((state >>> 28) % 7) - 3;
-      const tone = palette[band(post.pattern, x / width, y / height)];
-      const faded = Math.round(7 * Math.cos((y / height) * 4));
+      const tone = palette[band(post.pattern, x / width, scene)];
+      const faded = Math.round(7 * Math.cos(scene * 4));
       const at = y * stride + x * 3 + 1;
       for (let c = 0; c < tone.length; c++) pixels[at + c] = Math.min(255, Math.max(0, tone[c] + grain + faded));
     }
@@ -76,8 +78,13 @@ export function art(key, quality) {
   if (!card) return null;
   const output = key + '/' + quality;
   if (!assets.has(output)) {
-    const body = png(card, ...size);
+    const body = png(card, ...size, slices[quality] ?? [0, 1]);
     assets.set(output, {body, etag: '"' + createHash('sha256').update(body).digest('hex') + '"', width: size[0], height: size[1]});
   }
   return assets.get(output);
+}
+
+export function artSpec(quality) {
+  const size = Object.hasOwn(formats, quality) && formats[quality];
+  return size ? {width: size[0], height: size[1]} : null;
 }

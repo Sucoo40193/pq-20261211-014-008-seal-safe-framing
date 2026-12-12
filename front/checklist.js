@@ -10,9 +10,11 @@ function compared(data) {
   const list = element('ol', {class: 'picks'});
   for (const row of data.draft) {
     const before = row.was === null ? '' : ' · 原第 ' + row.was + ' 位';
+    const format = row.mode === 'text' ? '刊载文字'
+      : row.composition === 'crop' ? '刊载图文 · 自适应裁切' : '刊载图文 · 全幅边印';
     list.append(element('li', {},
       heading(3, row.title), p('第 ' + row.order + ' 位' + before + ' · ' + statusText[row.change]),
-      p(row.nickname + (row.mode === 'text' ? ' · 刊载文字' : ' · 刊载图文'), {class: 'note'})));
+      p(row.nickname + ' · ' + format, {class: 'note'})));
   }
   for (const drop of data.dropped) {
     list.append(element('li', {}, heading(3, drop.title), p('原第 ' + drop.order + ' 位 · 本稿移出',
@@ -32,6 +34,8 @@ export async function checklist(host, areas, signal, select) {
     grid.append(element('li', {class: 'frame'},
       heading(3, area.title),
       p(entry.count + ' / ' + entry.limit + ' 张 · ' + badges[entry.state]),
+      ...(entry.cropped?.length
+        ? [p('禁裁原件被设为裁切构图：' + entry.cropped.join('、'), {class: 'error'})] : []),
       actions(button('比较当前稿', () => compare(entry.id), {'data-compare': entry.id}),
         button('去选明信片', () => select(entry.id), {class: 'alt'}))));
   }

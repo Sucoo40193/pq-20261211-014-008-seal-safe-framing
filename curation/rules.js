@@ -1,4 +1,5 @@
 import {area, areas, publishedCard} from '../archives/collection.js';
+import {artSpec} from '../archives/art.js';
 
 export class RuleError extends Error {
   constructor(code, message, status = 409, details = {}) {
@@ -14,6 +15,7 @@ export function requireRule(condition, code, message, status, details) {
 }
 
 const media = {none: [], text: ['text'], image: ['text', 'image']};
+const compositions = ['crop', 'full'];
 
 export function known(section) {
   const found = area(section);
@@ -34,6 +36,26 @@ export function canDisplay(post, mode) {
     media[post.consent].includes(mode) && (mode !== 'image' || post.artwork));
 }
 
+export function compositionOf(post, pick) {
+  if (pick.mode !== 'image') return null;
+  return pick.composition ?? (post?.frame === 'sealed' ? 'full' : 'crop');
+}
+
+export function compositionAllowed(post, pick) {
+  const composition = compositionOf(post, pick);
+  if (composition === null) return true;
+  return compositions.includes(composition) && !(post?.frame === 'sealed' && composition === 'crop');
+}
+
+function requireComposition(post, pick) {
+  const composition = compositionOf(post, pick);
+  if (composition === null) return null;
+  requireRule(compositions.includes(composition), 'bad_frame', '构图方案不正确', 422);
+  requireRule(post.frame !== 'sealed' || composition !== 'crop', 'frame_guard',
+    '馆藏原件须保留完整边印，不能按裁切构图展出', 409, {id: pick.id});
+  return composition;
+}
+
 export function arrange(state, posts, section, picks) {
   const spec = known(section);
   requireRule(Array.isArray(picks) && picks.length <= spec.limit, 'capacity', '展段最多三张明信片');
@@ -44,8 +66,11 @@ export function arrange(state, posts, section, picks) {
     requireRule(post?.area === section, 'wrong_area', '明信片属于另一展段');
     requireRule(!selected.has(entry.id), 'duplicated_card', '同一张明信片只占一个展位');
     requireRule(canDisplay(post, entry.mode), 'permission', '投稿没有这个展示许可', 409, {id: entry.id});
+    const composition = requireComposition(post, entry);
     selected.add(entry.id);
-    return {id: entry.id, mode: entry.mode};
+    const base = {id: entry.id, mode: entry.mode};
+    const fallback = post.frame === 'sealed' ? 'full' : 'crop';
+    return composition && composition !== fallback ? {...base, composition} : base;
   });
   const same = JSON.stringify(state.slots[section]) === JSON.stringify(next);
   requireRule(!same, 'unchanged', '排版没有变化');
@@ -59,7 +84,7 @@ export function release(state, posts, title, version, at) {
   const sections = areas.map(section => ({...section, cards: state.slots[section.id].map(pick => {
     const source = posts.get(pick.id);
     requireRule(canDisplay(source, pick.mode), 'permission', '有明信片的展示许可未确认', 409, {id: pick.id});
-    return publishedCard(source, pick.mode);
+    return publishedCard(source, pick.mode, requireComposition(source, pick));
   })}));
   return {name, version, from: state.revision, at, sections};
 }
@@ -82,10 +107,18 @@ export function publicCard(record, section, id) {
   known(section);
   const source = record.sections.find(candidate => candidate.id === section).cards.find(item => item.id === id);
   requireRule(source, 'not_exhibited', '这一刊的展段没有该明信片', 404);
-  const {artwork, ...copy} = source;
-  return {...copy, section, version: record.version, artwork: artwork && '/api/art/' + artwork + '/detail.png'};
+  const {artwork, composition, ...copy} = source;
+  return {...copy, section, version: record.version, artwork: artwork && {
+    composition,
+    full: {url: '/api/art/' + artwork + '/detail.png', ...artSpec('detail')},
+    compact: composition === 'crop' ? {url: '/api/art/' + artwork + '/compact.png', ...artSpec('compact')} : null,
+  }};
 }
 
-export function canFetchArtwork(record, key) {
-  return record.sections.some(section => section.cards.some(card => card.artwork === key));
+export function canFetchArtwork(record, key, spec) {
+  return record.sections.some(section => section.cards.some(card => {
+    if (card.artwork !== key) return false;
+    if (spec === 'compact') return card.composition === 'crop';
+    return true;
+  }));
 }

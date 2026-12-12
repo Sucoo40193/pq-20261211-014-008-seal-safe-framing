@@ -9,6 +9,7 @@ export const standard = {
 export function kind(path) {
   if (path.endsWith('/tile.png')) return 'tile';
   if (path.endsWith('/detail.png')) return 'detail';
+  if (path.endsWith('/compact.png')) return 'compact';
   if (path.endsWith('.js')) return 'script';
   if (path.startsWith('/api/')) return 'api';
   return 'other';

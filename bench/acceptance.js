@@ -6,7 +6,7 @@ import {chromium} from 'playwright-core';
 import {editions} from '../wall/editions.js';
 import {showroom} from '../wall/http.js';
 import {trace, phases, stability, standard, waterfall} from './trace.js';
-import {walk} from './journey.js';
+import {walk, kioskView} from './journey.js';
 
 const manifest = JSON.parse(await readFile('dist/manifest.json', 'utf8'));
 const browser = await chromium.launch({args: ['--no-sandbox', '--disable-dev-shm-usage']});
@@ -24,13 +24,23 @@ async function measure(build) {
     page.on('pageerror', error => faults.push(error.message));
     const meter = await trace(context, page, origin);
     const result = await walk(page, origin, meter);
+    const booth = await browser.newContext({viewport: {width: 1024, height: 640}});
+    try {
+      result.decision.kiosk = await kioskView(await booth.newPage(), origin);
+    } finally {
+      await booth.close();
+    }
     assert.deepEqual(faults, []);
     const stages = phases(result.requests);
-    assert.ok(!stages.entry.tile && !stages.entry.detail);
+    assert.ok(!stages.entry.tile && !stages.entry.detail && !stages.entry.compact);
     assert.equal(stages.strip.tile.count, 1);
     assert.equal(stages.detail.detail.count, 1);
-    assert.ok(!stages.curate.detail && !stages.letter.detail && !stages.compare.detail);
-    assert.ok(!stages.publish.detail);
+    assert.ok(!stages.detail.compact);
+    assert.ok(!stages.curate.detail && !stages.curate.compact && !stages.letter.detail && !stages.compare.detail);
+    assert.equal(stages.publish.compact.count, 1);
+    assert.equal(stages.publish.detail.count, 1);
+    assert.ok(stages.publish.compact.wire * 2 < stages.publish.detail.wire,
+      '窄屏紧凑裁切图幅须明显小于全幅大图');
     if (build === 'split') {
       for (const [name, phase] of [['folio', 'strip'], ['large-card', 'detail'],
         ['curator', 'curate'], ['letters', 'letter'], ['checklist', 'compare']]) {

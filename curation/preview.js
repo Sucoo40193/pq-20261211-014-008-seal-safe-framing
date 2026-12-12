@@ -1,5 +1,5 @@
 import {areas, publishedCard} from '../archives/collection.js';
-import {canDisplay, known, requireRule} from './rules.js';
+import {canDisplay, compositionAllowed, compositionOf, known, requireRule} from './rules.js';
 
 function position(sequence) {
   return new Map(sequence.map((entry, i) => [entry.id, {...entry, order: i + 1}]));
@@ -14,8 +14,12 @@ export function contrast(state, published, posts, id) {
     const post = posts.get(pick.id);
     const original = before.get(pick.id);
     requireRule(canDisplay(post, pick.mode), 'permission', '投稿不能按选中方式公开');
-    const {story, artwork, ...row} = publishedCard(post, pick.mode);
-    const change = !original ? 'added' : original.mode !== pick.mode ? 'format' :
+    requireRule(compositionAllowed(post, pick), 'frame_guard',
+      '馆藏原件须保留完整边印，不能按裁切构图展出', 409, {id: pick.id});
+    const composition = compositionOf(post, pick);
+    const {story, artwork, ...row} = publishedCard(post, pick.mode, composition);
+    const change = !original ? 'added' :
+      original.mode !== pick.mode || original.composition !== composition ? 'format' :
       original.order === pick.order ? 'same' : 'moved';
     return {...row, change, order: pick.order, was: original?.order ?? null, before: original?.mode ?? null};
   });
@@ -28,12 +32,20 @@ export function readiness(state, posts) {
   const all = [];
   for (const section of areas) {
     const current = state.slots[section.id];
-    const access = current.map(entry => canDisplay(posts.get(entry.id), entry.mode));
+    const access = current.map(entry => {
+      const post = posts.get(entry.id);
+      return canDisplay(post, entry.mode) && compositionAllowed(post, entry);
+    });
+    const cropped = current.filter(entry => {
+      const post = posts.get(entry.id);
+      return post?.frame === 'sealed' && compositionOf(post, entry) === 'crop';
+    }).map(entry => entry.id);
     all.push({
       id: section.id,
       count: current.length,
       limit: section.limit,
       staged: current.map(pick => pick.id),
+      cropped,
       state: !current.length ? 'empty' : access.includes(false) ? 'blocked' : 'ready',
     });
   }
@@ -46,7 +58,9 @@ export function proof(record) {
     lines.push('', area.title + ' · ' + area.era, area.line);
     for (const [index, item] of area.cards.entries()) {
       lines.push((index + 1) + '. ' + item.title + ' · ' + item.nickname,
-        item.story, item.mode === 'image' ? '展签形式 · 图文' : '展签形式 · 文字');
+        item.story, item.mode === 'image'
+          ? '展签形式 · 图文 · ' + (item.composition === 'crop' ? '自适应裁切图幅' : '全幅图幅 · 保留边印')
+          : '展签形式 · 文字');
     }
   }
   return lines.join('\n') + '\n';

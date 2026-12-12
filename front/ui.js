@@ -33,8 +33,8 @@ export function form(submit, ...children) {
   return panel;
 }
 
-export function photo(url, large = false) {
-  const picture = element('img', {src: url, width: large ? 560 : 160, height: large ? 364 : 104,
+export function photo(url, width, height) {
+  const picture = element('img', {src: url, width, height,
     alt: '合成的明信片图样', decoding: 'async'});
   picture.addEventListener('error', () => {
     picture.replaceWith(p('图样暂不可用，仍可阅读展签。', {class: 'note'}));

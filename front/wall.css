@@ -28,7 +28,7 @@ button.alt {color: var(--rust); background: var(--paper);}
 button:disabled {cursor: default; border-color: var(--line); background: #e9dfd1; color: #655649;}
 :focus-visible {outline: 3px solid #356052; outline-offset: 2px;}
 .note {color: #61564a;}
-.frame img {display: block; width: 100%; height: auto; aspect-ratio: 20/13; background: #ede2cb; border-radius: .25rem; margin-bottom: .4rem;}
+.frame img {display: block; width: 100%; height: auto; background: #ede2cb; border-radius: .25rem; margin-bottom: .4rem;}
 .cover {max-width: 35rem; margin-top: .65rem;}
 .cover figure {margin-block: .65rem;}
 fieldset {min-width: 0; margin-block: .6rem; border: 1px solid var(--line);}

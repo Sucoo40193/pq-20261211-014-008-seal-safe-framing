@@ -90,8 +90,8 @@ export function editions(path, clock = () => new Date()) {
     return issues.all().map(row => listOf(decode(row)));
   }
 
-  function artwork(key) {
-    return issues.all().some(row => canFetchArtwork(decode(row), key));
+  function artwork(key, spec) {
+    return issues.all().some(row => canFetchArtwork(decode(row), key, spec));
   }
 
   function commit(action, key, input) {

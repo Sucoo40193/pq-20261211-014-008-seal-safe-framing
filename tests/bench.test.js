@@ -50,14 +50,16 @@ test('the byte budget follows shared static edges but excludes deferred imports'
 test('analysis keeps big artwork and thumbnail requests distinct at the stage boundary', () => {
   const entries = [
     {started: 12, phase: 'strip', path: '/api/art/art/tile.png', category: 'tile', wire: 1000, status: 200},
+    {started: 12.1, phase: 'strip', path: '/api/art/art/compact.png', category: 'compact', wire: 500, status: 200},
     {started: 12.25, phase: 'detail', path: '/api/art/art/detail.png', category: 'detail', wire: 8600, status: 200},
     {started: 12.5, phase: 'detail', path: '/api/art/failed/detail.png', category: 'detail', wire: 0, error: 'cancelled'},
   ];
-  assert.deepEqual(entries.map(item => kind(item.path)), ['tile', 'detail', 'detail']);
+  assert.deepEqual(entries.map(item => kind(item.path)), ['tile', 'compact', 'detail', 'detail']);
   const matrix = phases(entries);
   assert.deepEqual(matrix.strip.tile, {count: 1, wire: 1000, failed: 0});
+  assert.deepEqual(matrix.strip.compact, {count: 1, wire: 500, failed: 0});
   assert.deepEqual(matrix.detail.detail, {count: 2, wire: 8600, failed: 1});
-  assert.deepEqual(waterfall(entries.toReversed()).map(entry => entry.atMs), [0, 250, 500]);
+  assert.deepEqual(waterfall(entries.toReversed()).map(entry => entry.atMs), [0, 100, 250, 500]);
   assert.deepEqual(waterfall([]), []);
   assert.equal(stability([]), 0);
   const entriesOf = [[5, .01], [701, .03], [2000, .035]].map(([at, value]) => ({at, value}));
@@ -65,16 +67,23 @@ test('analysis keeps big artwork and thumbnail requests distinct at the stage bo
 });
 
 test('thumbnails and large art are deterministic and fail fast for unfamiliar keys', async () => {
-  const {art, artKey} = await import('../archives/art.js');
+  const {art, artKey, artSpec} = await import('../archives/art.js');
   const key = artKey('rounds');
   const tiny = art(key, 'tile');
   const full = art(key, 'detail');
+  const cut = art(key, 'compact');
   assert.deepEqual([tiny.width, tiny.height], [160, 104]);
   assert.deepEqual([full.width, full.height], [560, 364]);
+  assert.deepEqual([cut.width, cut.height], [360, 180]);
+  assert.ok(cut.body.length * 2 < full.body.length);
   assert.notEqual(full.etag, tiny.etag);
+  assert.notEqual(cut.etag, full.etag);
   assert.equal(art(key, 'tile'), tiny);
+  assert.equal(art(key, 'compact'), cut);
   assert.equal(art(key + 'f', 'tile'), null);
   assert.equal(art(key, 'other'), null);
+  assert.deepEqual(artSpec('compact'), {width: 360, height: 180});
+  assert.equal(artSpec('other'), null);
   assert.equal(artKey('missing'), null);
   assert.notEqual(art(artKey('dusk'), 'tile').etag, tiny.etag);
 });

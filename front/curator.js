@@ -71,21 +71,32 @@ export async function curator(host, options) {
         [selected[index], selected[other]] = [selected[other], selected[index]];
         redraw();
       }
+      function describe(item) {
+        if (item.mode === 'text') return '文字';
+        const composition = item.composition ?? (names.get(item.id).frame === 'sealed' ? 'full' : 'crop');
+        return composition === 'crop' ? '图文 · 自适应裁切' : '图文 · 全幅边印';
+      }
       function redraw() {
         selectedList.replaceChildren(...selected.map((item, index) =>
-          element('li', {}, p((index + 1) + ' · ' + names.get(item.id).title + ' · ' +
-            (item.mode === 'image' ? '图文' : '文字')), actions(
+          element('li', {}, p((index + 1) + ' · ' + names.get(item.id).title + ' · ' + describe(item)), actions(
             button('上移', () => move(index, -1), {disabled: !index, class: 'alt'}),
             button('下移', () => move(index, 1), {disabled: index + 1 === selected.length, class: 'alt'}),
             button('移除', () => { selected.splice(index, 1); redraw(); }, {'data-remove': item.id, class: 'alt'})))));
         available.replaceChildren(...data.entries.map(item => {
           const unavailable = selected.length >= spec.limit || selected.some(entry => entry.id === item.id);
-          const modes = item.consent === 'image' ? ['image', 'text'] : item.consent === 'text' ? ['text'] : [];
-          const candidates = modes.map(mode => button(mode === 'image' ? '图文入展' : '文字入展', () => {
-            selected.push({id: item.id, mode});
+          const candidates = [];
+          const add = (mode, composition, caption, key) => candidates.push(button(caption, () => {
+            selected.push(composition ? {id: item.id, mode, composition} : {id: item.id, mode});
             redraw();
-          }, {disabled: unavailable, 'data-add': item.id + '-' + mode, class: 'alt'}));
-          return box(heading(3, item.title), p(item.story), p(item.nickname + ' · ' + title(item.consent), {class: 'note'}),
+          }, {disabled: unavailable, 'data-add': item.id + '-' + key, class: 'alt'}));
+          if (item.consent === 'image') {
+            if (item.frame !== 'sealed') add('image', 'crop', '图文入展 · 自适应', 'image-crop');
+            add('image', 'full', item.frame === 'sealed' ? '图文入展 · 全幅边印' : '图文入展 · 全幅', 'image-full');
+          }
+          if (item.consent === 'image' || item.consent === 'text') add('text', null, '文字入展', 'text');
+          return box(heading(3, item.title), p(item.story),
+            p(item.nickname + ' · ' + title(item.consent) + (item.frame === 'sealed' ? ' · 边印原件禁裁切' : ''),
+              {class: 'note'}),
             actions(...candidates));
         }));
       }

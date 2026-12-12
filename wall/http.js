@@ -38,7 +38,7 @@ async function payload(request) {
 }
 
 function artwork(request, response, ledger, key, quality) {
-  requireRule(ledger.artwork(key), 'image_hidden', '展墙未公开这份图样', 404);
+  requireRule(ledger.artwork(key, quality), 'image_hidden', '展墙未公开这份图样', 404);
   const asset = art(key, quality);
   requireRule(asset, 'image_missing', '图样不存在', 404);
   const headers = {etag: asset.etag, 'cache-control': 'public, max-age=31536000, immutable'};
@@ -72,7 +72,7 @@ function read(url, ledger, request, response) {
   }
   const tray = path.match(/^\/api\/draft\/([a-z]+)$/u);
   if (tray) return json(response, 200, ledger.catalogue(tray[1]));
-  const image = path.match(/^\/api\/art\/([a-z-]+-[a-f0-9]{12})\/(tile|detail)\.png$/u);
+  const image = path.match(/^\/api\/art\/([a-z-]+-[a-f0-9]{12})\/(tile|detail|compact)\.png$/u);
   if (image) return artwork(request, response, ledger, image[1], image[2]);
   const view = path.match(/^\/api\/volumes\/(\d+)(?:\/([a-z]+)(?:\/([a-z0-9-]+))?)?$/u);
   requireRule(view && Number.isSafeInteger(Number(view[1])), 'not_found', '未找到这个展墙入口', 404);

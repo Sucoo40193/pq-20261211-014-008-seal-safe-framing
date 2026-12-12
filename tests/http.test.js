@@ -25,7 +25,10 @@ test('a cold entry is an index and the only public picture comes from the select
   assert.equal(Object.hasOwn(section.data.cards[0], 'story'), false);
   const detail = await getJson('/api/volumes/1/stands/north-gate');
   assert.match(detail.data.story, /把比分带到门口/u);
-  assert.match(detail.data.artwork, /\/detail\.png$/u);
+  assert.equal(detail.data.artwork.composition, 'full');
+  assert.match(detail.data.artwork.full.url, /\/detail\.png$/u);
+  assert.deepEqual([detail.data.artwork.full.width, detail.data.artwork.full.height], [560, 364]);
+  assert.equal(detail.data.artwork.compact, null);
   assert.equal((await getJson('/api/volumes/1/loop/north-gate')).status, 404);
   assert.equal((await getJson('/api/volumes/1/stands/ties')).status, 404);
 });
@@ -34,6 +37,7 @@ test('PNG data and conditional validation only become available once the edition
   const {post, get, getJson} = await api(t);
   const artist = artKey('steps');
   const unresolved = '/api/art/' + artist + '/detail.png';
+  const cropped = '/api/art/' + artist + '/compact.png';
   const path = '/api/art/' + artKey('north-gate') + '/tile.png';
   const cached = await get(path);
   const small = Buffer.from(await cached.arrayBuffer());
@@ -42,9 +46,11 @@ test('PNG data and conditional validation only become available once the edition
   assert.match(cached.headers.get('cache-control'), /immutable/u);
   assert.equal((await get(path, {'if-none-match': cached.headers.get('etag')})).status, 304);
   assert.equal((await getJson(unresolved)).data.code, 'image_hidden');
+  assert.equal((await getJson(cropped)).status, 404);
   assert.equal((await post('layout', {revision: 0, area: section,
     picks: [imageCard, {id: 'steps', mode: 'image'}, textCard]})).status, 201);
   assert.equal((await getJson(unresolved)).status, 404);
+  assert.equal((await getJson(cropped)).status, 404);
   assert.equal((await post('publish', {revision: 1, name: '雨后增刊'})).status, 201);
   const full = await get(unresolved);
   assert.equal(full.status, 200);
@@ -53,7 +59,45 @@ test('PNG data and conditional validation only become available once the edition
   assert.equal(big.readUInt32BE(20), 364);
   assert.ok(big.length > small.length);
   assert.equal(full.headers.get('etag'), art(artist, 'detail').etag);
+  const cut = await get(cropped);
+  assert.equal(cut.status, 200);
+  const trimmed = Buffer.from(await cut.arrayBuffer());
+  assert.equal(trimmed.readUInt32BE(16), 360);
+  assert.equal(trimmed.readUInt32BE(20), 180);
+  assert.ok(trimmed.length * 2 < big.length);
+  assert.equal(cut.headers.get('etag'), art(artist, 'compact').etag);
+  assert.equal((await get(cropped, {'if-none-match': cut.headers.get('etag')})).status, 304);
+  assert.equal((await getJson('/api/art/' + artKey('north-gate') + '/compact.png')).status, 404);
   assert.equal((await getJson('/api/art/' + artKey('chalk') + '/tile.png')).status, 404);
+});
+
+test('artwork specs follow the composition frozen into each published edition', async t => {
+  const {post, get, getJson} = await api(t);
+  const steps = artKey('steps');
+  const rounds = artKey('rounds');
+  assert.equal((await get('/api/art/' + rounds + '/compact.png')).status, 200);
+  assert.equal((await getJson('/api/art/' + artKey('north-gate') + '/compact.png')).status, 404);
+  assert.equal((await getJson('/api/art/' + steps + '/compact.png')).status, 404);
+  const guarded = await post('layout', {revision: 0, area: section,
+    picks: [{...imageCard, composition: 'crop'}]});
+  assert.equal(guarded.status, 409);
+  assert.equal(guarded.content.code, 'frame_guard');
+  assert.equal((await post('layout', {revision: 0, area: section,
+    picks: [{id: 'steps', mode: 'image', composition: 'full'}, textCard]})).status, 201);
+  assert.equal((await post('publish', {revision: 1, name: '全幅增刊'})).status, 201);
+  assert.equal((await getJson('/api/art/' + steps + '/compact.png')).status, 404);
+  const full = await get('/api/art/' + steps + '/detail.png');
+  assert.equal(full.status, 200);
+  assert.equal((await get('/api/art/' + steps + '/detail.png',
+    {'if-none-match': full.headers.get('etag')})).status, 304);
+  const printed = await (await get('/api/volumes/2.txt')).text();
+  assert.match(printed, /雨后数台阶[\s\S]*?全幅图幅 · 保留边印/u);
+  const shown = await getJson('/api/volumes/2/stands/steps');
+  assert.equal(shown.data.artwork.composition, 'full');
+  assert.equal(shown.data.artwork.compact, null);
+  const prior = await getJson('/api/volumes/1/loop/rounds');
+  assert.equal(prior.data.artwork.composition, 'crop');
+  assert.match(prior.data.artwork.compact.url, /\/compact\.png$/u);
 });
 
 test('a private submission is discoverable in the register but not in the public search index', async t => {

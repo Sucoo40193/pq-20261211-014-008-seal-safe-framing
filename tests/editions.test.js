@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {join} from 'node:path';
-import {areas} from '../archives/collection.js';
+import {areas, examples} from '../archives/collection.js';
 import {artKey} from '../archives/art.js';
-import {listOf, publicCard, publicSection} from '../curation/rules.js';
-import {proof} from '../curation/preview.js';
+import {listOf, publicCard, publicSection, release} from '../curation/rules.js';
+import {contrast, proof, readiness} from '../curation/preview.js';
 import {editions} from '../wall/editions.js';
 import {clock, desk, directory, imageCard, section, submission, textCard} from './helpers.js';
 
@@ -103,7 +103,67 @@ test('replaying a publication stays tied to its original numbered copy after fur
   assert.equal(proof(ledger.volume(2)), printed);
   assert.equal(ledger.artwork(artKey('north-gate')), true);
   assert.throws(() => publicCard(ledger.volume(3), 'stands', 'north-gate'), {code: 'not_exhibited'});
-  assert.match(publicCard(ledger.volume(2), 'stands', 'north-gate').artwork, /detail\.png/u);
+  assert.match(publicCard(ledger.volume(2), 'stands', 'north-gate').artwork.full.url, /detail\.png/u);
+});
+
+test('crop constraints are validated at save then frozen per edition with matching artwork specs', t => {
+  const ledger = desk(t);
+  assert.throws(() => ledger.commit('layout', 'sealed-crop', {area: section, revision: 0,
+    picks: [{id: 'north-gate', mode: 'image', composition: 'crop'}]}), {code: 'frame_guard'});
+  assert.throws(() => ledger.commit('layout', 'bad-composition', {area: section, revision: 0,
+    picks: [{id: 'steps', mode: 'image', composition: 'wide'}]}), {code: 'bad_frame'});
+  assert.equal(ledger.draft().revision, 0);
+  const saved = ledger.commit('layout', 'flexible-full', {area: section, revision: 0,
+    picks: [{id: 'steps', mode: 'image', composition: 'full'}, textCard]});
+  assert.equal(saved.revision, 1);
+  assert.deepEqual(ledger.draft().slots.stands, [{id: 'steps', mode: 'image', composition: 'full'}, textCard]);
+  assert.equal(ledger.proof().ready, true);
+  ledger.commit('publish', 'framed-edition', {revision: 1, name: '图幅刊'});
+  const frozen = ledger.volume(2);
+  assert.equal(frozen.sections[0].cards.find(card => card.id === 'steps').composition, 'full');
+  assert.equal(frozen.sections[1].cards.find(card => card.id === 'rounds').composition, 'crop');
+  assert.equal(frozen.sections[2].cards.find(card => card.id === 'dusk').composition, 'full');
+  const printed = proof(frozen);
+  assert.match(printed, /展签形式 · 图文 · 全幅图幅 · 保留边印/u);
+  assert.match(printed, /展签形式 · 图文 · 自适应裁切图幅/u);
+  assert.equal(ledger.artwork(artKey('steps'), 'compact'), false);
+  assert.equal(ledger.artwork(artKey('steps'), 'detail'), true);
+  assert.equal(ledger.artwork(artKey('rounds'), 'compact'), true);
+  assert.equal(ledger.artwork(artKey('north-gate'), 'compact'), false);
+  assert.equal(ledger.artwork(artKey('dusk'), 'compact'), false);
+  ledger.commit('layout', 'switch-crop', {area: section, revision: 1,
+    picks: [{id: 'steps', mode: 'image', composition: 'crop'}, textCard]});
+  ledger.commit('publish', 'next-edition', {revision: 2, name: '裁切刊'});
+  assert.equal(ledger.volume(3).sections[0].cards.find(card => card.id === 'steps').composition, 'crop');
+  assert.equal(ledger.volume(2).sections[0].cards.find(card => card.id === 'steps').composition, 'full');
+  assert.equal(proof(ledger.volume(2)), printed);
+  assert.equal(ledger.artwork(artKey('steps'), 'compact'), true);
+});
+
+test('proof and release both refuse a crop composition on a sealed original', () => {
+  const posts = new Map(examples.map(item => [item.id, {...item, artwork: artKey(item.id)}]));
+  const at = '2026-12-12T00:00:00.000Z';
+  const valid = {revision: 0, slots: {
+    stands: [{id: 'steps', mode: 'image'}],
+    loop: [{id: 'rounds', mode: 'image'}],
+    lights: [{id: 'dusk', mode: 'image'}],
+  }};
+  const issued = release(valid, posts, '对照刊', 1, at);
+  assert.equal(issued.sections[0].cards[0].composition, 'crop');
+  assert.equal(issued.sections[2].cards[0].composition, 'full');
+  const guarded = {revision: 1, slots: {...valid.slots,
+    stands: [{id: 'north-gate', mode: 'image', composition: 'crop'}]}};
+  const report = readiness(guarded, posts);
+  assert.equal(report.ready, false);
+  assert.equal(report.sections[0].state, 'blocked');
+  assert.deepEqual(report.sections[0].cropped, ['north-gate']);
+  assert.throws(() => release(guarded, posts, '禁裁刊', 2, at), {code: 'frame_guard'});
+  assert.throws(() => contrast(guarded, issued, posts, 'stands'), {code: 'frame_guard'});
+  const reframed = {revision: 1, slots: {...valid.slots,
+    stands: [{id: 'steps', mode: 'image', composition: 'full'}]}};
+  const comparison = contrast(reframed, issued, posts, 'stands');
+  assert.equal(comparison.draft[0].change, 'format');
+  assert.equal(comparison.draft[0].composition, 'full');
 });
 
 test('incoming letters do not appear until an accepted layout is released', t => {
